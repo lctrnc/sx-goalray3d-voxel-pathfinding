@@ -1,0 +1,6 @@
+map,dims,total_voxels,obstacles,solved_obstructed,total_tested,edt_ms,astar3d_ms_q,sx_astar3d_ms_q,lazy_theta_dda_ms_q,sx_spheretrace3d_ms_q,sx_goalray3d_4x4_ms_q,sx_goalray3d_2x2_ms_q,speedup_gr_vs_astar,speedup_gr_vs_ltheta,speedup_st_vs_ltheta,len_ltheta,len_goalray,len_spheretrace,minclr_ltheta,minclr_goalray,minclr_spheretrace,cols_all_planners
+Simple,105x132x105,1455300,512,60,60,55.5,1.25,1.11,0.14,0.07,0.06,,22.14,2.42,1.88,0.9208,0.9391,0.9432,1.00,1.02,1.05,0
+Complex,246x154x205,7766220,46298,100,100,276.0,22.97,21.03,3.03,3.09,2.59,1.79,8.87,1.17,0.98,0.9239,0.9482,0.9510,1.01,1.07,1.14,0
+DB1,409x261x462,49318038,166123,29,30,1864.1,175.41,158.51,9.46,4.40,4.22,,41.58,2.24,2.15,0.9239,0.9352,0.9366,0.97,1.01,1.11,0
+DA1,389x313x511,62217827,140501,24,25,2728.9,770.78,901.46,11.35,2.02,1.99,,386.91,5.70,5.62,0.9207,0.9289,0.9301,1.02,1.00,1.17,0
+BC1,853x245x321,67084185,222663,28,30,2609.9,112.64,102.60,5.41,3.79,3.03,,37.12,1.78,1.42,0.9290,0.9478,0.9492,1.00,1.07,1.10,0
