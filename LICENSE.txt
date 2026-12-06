@@ -1,0 +1,186 @@
+================================================================================
+OPEN ACADEMIC & NONCOMMERCIAL USE — WHAT THIS LICENSE PERMITS
+================================================================================
+Project:     SX-GoalRay3D & SX-SphereTrace3D (v1.0)
+Author:      Andrés Sebastián Pirolo (ORCID: 0009-0004-3899-1222)
+Concept DOI: https://doi.org/10.5281/zenodo.24546288
+Date:        November 25, 2026
+License:     PolyForm Noncommercial License 1.0.0
+             https://polyformproject.org/licenses/noncommercial/1.0.0
+
+WHAT YOU ARE FREELY PERMITTED TO DO (NO PERMISSION NEEDED):
+  * Academic & Scientific Research: Reproduce, audit, benchmark, extend, and
+    cite the software and notebooks in university, institute, or independent
+    research publications.
+  * Education & Learning: Study, teach, and use the code in classrooms,
+    tutorials, theses, and noncommercial student projects.
+  * Personal & Hobbyist Projects: Compile, modify, and run the code in
+    personal noncommercial experiments, open demos, and non-monetized games
+    or robotics prototypes.
+  * Open Verification: Run the included Google Colab notebook and C++17
+    source on Moving AI Lab or custom 3D voxel maps to independently verify
+    all reported results.
+
+================================================================================
+FULL LICENSE TEXT — POLYFORM NONCOMMERCIAL LICENSE 1.0.0
+================================================================================
+
+PolyForm Noncommercial License 1.0.0
+
+<https://polyformproject.org/licenses/noncommercial/1.0.0>
+
+## Acceptance
+
+In order to get any license under these terms, you must agree
+to them as both strict obligations and conditions to all
+your licenses.
+
+## Copyright License
+
+The licensor grants you a copyright license for the
+software to do everything you might do with the software
+that would otherwise infringe the licensor's copyright
+in it for any permitted purpose. However, you may
+only distribute the software according to Distribution
+License and make changes or new works based on the software
+according to Changes and New Works License.
+
+## Distribution License
+
+The licensor grants you an additional copyright license
+to distribute copies of the software. Your license
+to distribute covers distributing the software with
+changes and new works permitted by Changes and New Works
+License.
+
+## Notices
+
+You must ensure that anyone who gets a copy of any part of
+the software from you also gets a copy of these terms or the
+URL for them above, as well as copies of any plain-text lines
+beginning with `Required Notice:` that the licensor provided
+with the software. For example:
+
+> Required Notice: Copyright 2026 Andres Sebastian Pirolo (ORCID: 0009-0004-3899-1222)
+
+## Changes and New Works License
+
+The licensor grants you an additional copyright license to
+make changes and new works based on the software for any
+permitted purpose.
+
+## Patent License
+
+The licensor grants you a patent license for the software that
+covers patent claims the licensor can license, or becomes able
+to license, that you would infringe by using the software.
+
+## Noncommercial Purposes
+
+Any noncommercial purpose is a permitted purpose.
+
+## Personal Uses
+
+Personal use for research, experiment, and testing for
+the benefit of public knowledge, personal study, private
+entertainment, hobby projects, amateur pursuits, or religious
+observance, without any anticipated commercial application,
+is use for a permitted purpose.
+
+## Noncommercial Organizations
+
+Use by any charitable organization, educational institution,
+public research organization, public safety or health
+organization, environmental protection organization,
+or government institution is use for a permitted purpose
+regardless of the source of funding or obligations resulting
+from the funding.
+
+## Fair Use
+
+You may have "fair use" rights for the software under the
+law. These terms do not limit them.
+
+## No Other Rights
+
+These terms do not allow you to sublicense or transfer any of
+your licenses to anyone else, or prevent the licensor from
+granting licenses to anyone else. These terms do not imply
+any other licenses.
+
+## Patent Defense
+
+If you make any written claim that the software infringes or
+contributes to infringement of any patent, your patent license
+for the software granted under these terms ends immediately. If
+your company makes such a claim, your patent license ends
+immediately for work on behalf of your company.
+
+## Violations
+
+The first time you are notified in writing that you have
+violated any of these terms, or done anything with the software
+not covered by your licenses, your licenses can nonetheless
+continue if you come into full compliance with these terms,
+and take practical steps to correct past violations, within
+32 days of receiving notice. Otherwise, all your licenses
+end immediately.
+
+## No Liability
+
+***As far as the law allows, the software comes as is, without
+any warranty or condition, and the licensor will not be liable
+to you for any damages arising out of these terms or the use
+or nature of the software, under any kind of legal claim.***
+
+## Definitions
+
+The **licensor** is the individual or entity offering these
+terms, and the **software** is the software the licensor makes
+available under these terms.
+
+**You** refers to the individual or entity agreeing to these
+terms.
+
+**Your company** is any legal entity, sole proprietorship,
+or other kind of organization that you work for, plus all
+organizations that have control over, are under the control of,
+or are under common control with that organization. **Control**
+means ownership of substantially all the assets of an entity,
+or the power to direct its management and policies by vote,
+contract, or otherwise. Control can be direct or indirect.
+
+**Your licenses** are all the licenses granted to you for the
+software under these terms.
+
+**Use** means anything you do with the software requiring one
+of your licenses.
+
+================================================================================
+REQUIRED NOTICE, SOFTWARE/HARDWARE-AGNOSTIC SCOPE & COMMERCIAL LICENSING
+================================================================================
+Required Notice:
+  Copyright (c) 2026 Andrés Sebastián Pirolo (ORCID: 0009-0004-3899-1222)
+  Title:       SX-GoalRay3D: Sparse Lattice-Gated Ray-Jumping and ESDF
+               Sphere-Tracing for Real-Time 3D Any-Angle Voxel Pathfinding
+  Concept DOI: https://doi.org/10.5281/zenodo.24546288
+
+Software- & Hardware-Agnostic Implementation Scope:
+  This PolyForm Noncommercial License 1.0.0 applies to the released software
+  implementation, notebooks, and any ports, bindings, or derivative code
+  translated across programming languages (e.g., C, C++, C#, Rust, Python,
+  GLSL/HLSL/CUDA), hardware platforms (CPU, GPU, mobile ARM, embedded UAV
+  controllers, consoles), or commercial game engines and multimedia/graphics
+  frameworks (including, without limitation, Unity, Unreal Engine, Godot,
+  SDL3, SDL4, and proprietary in-house engines).
+
+Commercial Use:
+  Any commercial, for-profit, or revenue-generating deployment of this
+  software or its derivative implementations requires a separate commercial
+  license agreement with the author:
+    Email: lctrnc1@gmail.com / andrespirolo@gmail.com
+
+Manuscript Text:
+  The accompanying PDF/LaTeX manuscript text is separately licensed under
+  CC BY-NC-ND 4.0 (Creative Commons Attribution-NonCommercial-NoDerivatives).
+================================================================================
