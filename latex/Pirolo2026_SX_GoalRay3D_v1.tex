@@ -1,0 +1,368 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{caption}
+\usepackage{hyperref}
+
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{slate}{HTML}{4A5568}
+\definecolor{accent}{HTML}{188038}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=navy,
+  citecolor=navy,
+  urlcolor=navy,
+  pdftitle={SX-GoalRay3D: Sparse Lattice-Gated Ray-Jumping and ESDF Sphere-Tracing for Real-Time 3D Any-Angle Voxel Pathfinding},
+  pdfauthor={Andres Sebastian Pirolo}
+}
+
+\captionsetup{font=small,labelfont={bf,color=navy}}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{navy} SX-GoalRay3D: Sparse Lattice-Gated Ray-Jumping and ESDF Sphere-Tracing for Real-Time 3D Any-Angle Voxel Pathfinding}\\[0.5em]
+  {\large\color{slate} Zero Distance-Field Preprocessing and Clearance-Aware Autonomous Navigation on Large-Scale Volumetric Grids}\\[0.9em]
+  {\normalsize\bfseries Andr\'es Sebasti\'an Pirolo\textsuperscript{*}}\\[0.2em]
+  {\small Independent Researcher, Buenos Aires, Argentina $\cdot$ ORCID: \href{https://orcid.org/0009-0004-3899-1222}{0009-0004-3899-1222}}\\
+  {\small \textsuperscript{*}Corresponding author: \texttt{lctrnc1@gmail.com} / \texttt{andrespirolo@gmail.com}}\\[0.35em]
+  {\small November 25, 2026 $\cdot$ Version 1.0 (Audited 5-Map Moving AI Lab 3D Warframe Release)}\\
+  {\small Concept DOI: \href{https://doi.org/10.5281/zenodo.24546288}{\texttt{10.5281/zenodo.24546288}}}
+\end{center}
+
+\vspace{0.3em}
+\hrule
+\vspace{0.6em}
+
+\begin{abstract}
+\noindent Real-time path planning over large three-dimensional volumetric occupancy grids is a core bottleneck in autonomous aerial robotics, subsea exploration, and interactive 3D simulation engines. Optimal 26-connected $A^*$-3D suffers from cubic frontier expansion across open chambers, whereas Lazy Theta*-3D---the canonical 3D any-angle baseline---executes a full voxel line-of-sight (LOS) ray on every popped state, wasting substantial compute whenever obstacles occlude the frontier. We introduce \textbf{SX-GoalRay3D}, an any-angle planner requiring zero distance-field preprocessing and zero auxiliary spatial-field memory, embedded inside a sentinel-padded 26-connected $A^*$ architecture. Rather than firing visibility checks on every expansion, SX-GoalRay3D triggers a single goal-directed Amanatides--Woo 3D Digital Differential Analyzer (DDA) ray exclusively when the popped state intersects a sparse power-of-two cubic sub-lattice ($2\times2\times2$ or $4\times4\times4$), injecting either an immediate straight-line connection to the goal or a single adaptive 27th macro-edge to the furthest verified free voxel. For static safety-critical arenas, we further formulate \textbf{SX-SphereTrace3D}, which substitutes voxel-by-voxel DDA with conservative sphere tracing over an exact $O(N)$ 3D Euclidean Distance Transform (EDT). Evaluated strictly on non-trivial obstructed queries under a symmetric, strict no-corner-cutting collision regime (yielding \textbf{0 DDA collisions} across all 5 evaluated planners and 241 solved queries) over five official Moving AI Lab \emph{Warframe} 3D voxel benchmarks spanning $1.46\text{M}$ to $67.1\text{M}$ voxels, SX-GoalRay3D outperforms Amanatides--Woo Lazy Theta*-3D on 5/5 maps (\textbf{$1.17\times$--$5.70\times$} at $4\times4\times4$; \textbf{$1.69\times$} on \texttt{Complex} at $2\times2\times2$) and $A^*$-3D by \textbf{$8.87\times$--$386.9\times$} ($0.06$--$4.22\text{ ms/query}$), while shortening paths by $5.2\%$--$7.1\%$ relative to grid-optimal $A^*$-3D. Controlled stride ablations expose a sharp U-shaped latency curve ($0.87\times$ ungated vs.\ $1.69\times$ at $2\times2\times2$), while SX-SphereTrace3D increases minimum physical obstacle clearance by $+5.0\%$ to $+14.7\%$ across every volume.
+\end{abstract}
+
+\noindent\textbf{Keywords:} 3D Pathfinding, Any-Angle Search, Voxel Grids, Sparse Lattice Gating, Amanatides--Woo 3D DDA, Sphere Tracing, Euclidean Distance Transform, Lazy Theta*, Sentinel Padding, Autonomous Navigation.
+
+\section{Introduction}
+Autonomous vehicles and virtual agents operating in three-dimensional volumetric environments---ranging from micro aerial vehicles (MAVs) inspecting industrial plants to autonomous underwater vehicles (AUVs) and multi-story interactive worlds---must compute collision-free trajectories under strict millisecond frame budgets. Unlike 2D planar maps, 3D occupancy grids contain overhangs, vertical shafts, and multi-chamber halls where discrete wavefronts expand cubically as $O(r^3)$, rapidly exhausting CPU budgets as map resolutions scale from $10^6$ to $10^8$ voxels.
+
+Classical 26-connected $A^*$-3D~\cite{hart1968} guarantees grid-optimal paths without preprocessing, but confines headings to discrete lattice angles and expands millions of redundant open-space voxels. Optimal symmetry-breaking methods such as 3D Jump Point Search (JPS-3D)~\cite{nobes2022} accelerate discrete search while remaining restricted to grid-quantized segments. On the any-angle frontier, Lazy Theta*-3D~\cite{nash2010} eliminates angular quantization by deferring line-of-sight (LOS) verification until node extraction, firing one voxel traversal ray~\cite{amanatides1987} per popped vertex. In parallel, aerial robotics pipelines such as Voxblox~\cite{oleynikova2017}, FIESTA~\cite{han2019}, and FS-Planner~\cite{cobano2025} maintain Euclidean Signed Distance Fields (ESDFs) built on linear-time Euclidean Distance Transforms (EDTs)~\cite{felzenszwalb2012} and sphere tracing~\cite{hart1996} to enforce physical obstacle clearance.
+
+An acute systems gap separates these paradigms. Maintaining a float32 ESDF across a $62\text{M}$-voxel arena consumes $\approx 250\text{ MB}$ of auxiliary RAM and requires costly recomputation whenever dynamic obstacles move. Meanwhile, within zero-precompute search, Lazy Theta*-3D still casts a 3D visibility ray on every single popped node; behind large partitions or dense interior walls, thousands of consecutive rays terminate against the same barrier. Conversely, naive multi-directional distance jumping along all 26 directions destroys regular grid phase alignment and inflates priority-queue insertions.
+
+We show that restricting a \emph{single} goal-directed ray to a sparse power-of-two cubic sub-lattice resolves this trade-off. Embedding a constant-time bitwise coordinate gate inside a sentinel-padded 26-connected $A^*$ loop yields \textbf{SX-GoalRay3D}, which requires zero distance-field preprocessing and zero auxiliary spatial-field memory (beyond the one-voxel sentinel shell of Section~2.1), supports $O(1)$ dynamic voxel edits, and turns goal-directed macro-edge injection from a net overhead into a consistent real-time speedup. Replacing DDA stepping with conservative sphere tracing over an exact $O(N)$ 3D-EDT yields \textbf{SX-SphereTrace3D} for static safety-critical environments where physical obstacle standoff takes priority. Figure~\ref{fig:mechanism} illustrates the core sub-lattice gating and macro-edge injection mechanism.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.94\linewidth]{fig1_sx_goalray3d_mechanism.jpg}
+  \caption{Conceptual illustration of the \textbf{SX-GoalRay3D} and \textbf{SX-SphereTrace3D} mechanism inside a 3D voxel occupancy grid. Local 26-connected expansions traverse around occluding obstacles with zero ray-casting overhead; exclusively when the frontier intersects a sparse cubic sub-lattice vertex (red nodes), a single goal-directed ray is cast via Amanatides--Woo 3D DDA (zero precompute) or conservative 3D-EDT sphere tracing (clearance-aware), injecting an adaptive 27th macro-edge or directly capturing the goal.}
+  \label{fig:mechanism}
+\end{figure}
+
+\section{Mathematical Formulation and Theoretical Guarantees}
+
+\subsection{Sentinel-Padded Volumetric Graph Topology}
+Let $\mathcal{G} = (V, E, \mathcal{O})$ be a 3D occupancy grid of dimensions $W \times H \times D$, where $V = \{0,\dots,W-1\}\times\{0,\dots,H-1\}\times\{0,\dots,D-1\}$ and $\mathcal{O} \subseteq V$ is the obstacle set. In unpadded 26-connected search, every neighbor probe across offsets $\delta_i \in \{-1,0,1\}^3 \setminus \{(0,0,0)\}$ requires six scalar bounds checks ($0 \le x_v < W$, $0 \le y_v < H$, $0 \le z_v < D$), totaling $156$ comparisons per popped vertex.
+
+\begin{definition}[3D Sentinel Embedding]
+Given $\mathcal{G} = (V, E, \mathcal{O})$, define the sentinel-padded volumetric graph $\mathcal{G}' = (V', E', \mathcal{O}')$ over $V' = \{0,\dots,W+1\}\times\{0,\dots,H+1\}\times\{0,\dots,D+1\}$ with dimensions $W'\times H'\times D' = (W+2)\times(H+2)\times(D+2)$. Let $\mathcal{B} = \{(x,y,z) \in V' : x \in \{0,W+1\} \lor y \in \{0,H+1\} \lor z \in \{0,D+1\}\}$ be the closed one-voxel outer shell, and let $\phi(x,y,z) = (x+1,y+1,z+1)$ map $V \to V'\setminus\mathcal{B}$. The padded obstacle set is $\mathcal{O}' = \phi(\mathcal{O}) \cup \mathcal{B}$, indexed linearly via $\mathrm{idx}(x,y,z) = (z\cdot H' + y)\cdot W' + x$.
+\end{definition}
+
+\begin{proposition}[Unconditional Memory Safety and Ray Termination]
+For every free interior state $u \in \phi(V\setminus\mathcal{O})$, all 26 flat memory offsets $\mathrm{idx}(u) + \Delta_i$ ($\Delta_i = \delta_{i,z}H'W' + \delta_{i,y}W' + \delta_{i,x}$) address valid memory strictly inside $V'$, and any 6- or 26-connected voxel traversal starting at $u$ along a non-zero direction $\hat{d} \in \mathbb{R}^3\setminus\{\mathbf{0}\}$ that halts upon encountering $\mathcal{O}'$ terminates within $V'$ with zero coordinate bounds checks.
+\end{proposition}
+\begin{proof}
+Since $u = (x_u,y_u,z_u) \in \phi(V\setminus\mathcal{O})$ satisfies $1 \le x_u \le W$, $1 \le y_u \le H$, $1 \le z_u \le D$, adding any $\delta_i \in \{-1,0,1\}^3$ stays in $[0,W+1]\times[0,H+1]\times[0,D+1] = V'$. Because $V'\setminus\mathcal{B}$ is bounded and separated from $\mathbb{Z}^3\setminus V'$ in the $\ell_\infty$ metric by the closed obstacle shell $\mathcal{B}\subseteq\mathcal{O}'$, any discrete ray sequence $\{v_0,v_1,\dots\}$ with $v_0 = u$ and $\|v_{k+1}-v_k\|_\infty \le 1$ must visit at least one shell voxel $v_{k^*}\in\mathcal{B}\subseteq\mathcal{O}'$ before leaving $V'$, immediately halting traversal inside allocated memory.
+\end{proof}
+
+The relative memory overhead of the sentinel shell over a 1-byte occupancy grid is $\Delta M / M = (W+2)(H+2)(D+2)/(WHD) - 1 = O(W^{-1} + H^{-1} + D^{-1})$, contributing $5.8\%$ on \texttt{Simple} ($105\times132\times105$) and only $1.7\%$ on \texttt{DA1} ($389\times313\times511$).
+
+\subsection{Sparse Cubic Sub-Lattice Gating and Macro-Edge Properties}
+Let $s = \phi(s_{\mathrm{raw}})$ and $t = \phi(t_{\mathrm{raw}})$ in $\phi(V\setminus\mathcal{O})$ denote shifted start and goal states. Local transitions carry exact Euclidean step costs $c(\delta_i) = \|\delta_i\|_2 \in \{1,\sqrt{2},\sqrt{3}\}$, guided by the continuous 3D Euclidean heuristic $h(u,t) = \|t-u\|_2$. To enforce collision-free diagonal movement consistent with continuous voxel ray traversal, a local step $u \to u + \delta_i$ is permitted under the \emph{strict no-corner-cutting} predicate $\mathrm{StrictStepOK}(u,\delta_i)$ if and only if every intermediate cardinal and face-adjacent voxel inside the unit sub-cube spanned by $u$ and $u+\delta_i$ belongs to $V'\setminus\mathcal{O}'$.
+
+\begin{definition}[Sparse Cubic Sub-Lattice Gate]
+For a power-of-two stride $S = 2^k$ ($k \in \{0,1,2,3\}$) with bitmask $m = S - 1$, define the sparse cubic sub-lattice $\mathcal{L}_S = \{(x,y,z)\in V' : x \equiv y \equiv z \equiv 0 \pmod{S}\}$. The ray-trigger predicate for popped vertex $u=(x_u,y_u,z_u)$ is evaluated in $O(1)$ bitwise logic:
+\begin{equation}
+  \mathrm{Trigger}_m(u) \iff (u = s) \lor \bigl(((x_u \mid y_u \mid z_u)\;\&\;m) = 0\bigr).
+  \label{eq:gate}
+\end{equation}
+\end{definition}
+
+Under uniform wavefront occupancy, the triggered fraction scales cubically as $S^{-3}$: $100\%$ for $S=1$ ($1\times1\times1$), $12.5\%$ for $S=2$ ($2\times2\times2$), $1.56\%$ for $S=4$ ($4\times4\times4$), and $0.20\%$ for $S=8$ ($8\times8\times8$). Including $u=s$ guarantees immediate capture of unobstructed sightlines on the first pop regardless of start parity. When $\mathrm{Trigger}_m(u)$ holds, a single ray is cast along $\hat{d}(u,t) = (t-u)/\|t-u\|_2$: if unobstructed to $t$, the direct edge $(u,t)$ of cost $\|t-u\|_2$ is relaxed and local 26-neighbor expansion is bypassed; otherwise, if the furthest verified free voxel $l \in V'\setminus\mathcal{O}'$ satisfies $\|l-u\|_2 \ge \tau$ ($\tau=3$ voxels), the single 27th macro-edge $(u,l)$ of cost $\|l-u\|_2$ is injected.
+
+\begin{proposition}[Completeness, Admissibility, and Finite Termination]
+Let $\mathcal{G}'_S = (V', E' \cup E_{\mathrm{macro}}, \mathcal{O}')$ be the graph obtained by adding verified collision-free Euclidean macro-edges $(u,v) \in E_{\mathrm{macro}}$ ($\|v-u\|_2 \ge 1$) to $\mathcal{G}'$. Then: (i) $h(u,t) = \|t-u\|_2$ is admissible and consistent over $\mathcal{G}'_S$; (ii) SX-GoalRay3D terminates in finitely many heap pops under strict relaxation tolerance $\epsilon > 0$; and (iii) SX-GoalRay3D is complete with respect to $\mathcal{G}'$.
+\end{proposition}
+\begin{proof}
+(i) Every edge $(u,v) \in E' \cup E_{\mathrm{macro}}$ has exact Euclidean weight $c(u,v) = \|v-u\|_2 \ge 1$. By the triangle inequality in $\mathbb{R}^3$, $\|t-u\|_2 \le \|v-u\|_2 + \|t-v\|_2$, so $h(u,t) \le c(u,v) + h(v,t)$. (ii) Since $V'$ is finite, edge weights are bounded below by $1$, and a vertex is re-pushed only if $g_{\mathrm{new}} < g[v] - \epsilon$ ($\epsilon = 10^{-4}$), each vertex undergoes finitely many relaxations. (iii) Algorithm~1 skips local neighbor expansion at $u$ solely when the unobstructed ray directly relaxes and pushes $t$ with finite cost; on all other pops, all valid local neighbors in $E'$ are relaxed, preserving reachability of $t$ whenever a valid path exists in $\mathcal{G}'$.
+\end{proof}
+
+\begin{remark}[Continuous Suboptimality vs.\ Tractability]
+Computing exact Euclidean shortest paths amid general 3D voxelized obstacles is NP-hard~\cite{nash2010}. Like Lazy Theta*-3D, SX-GoalRay3D trades strict continuous Euclidean optimality for real-time polynomial performance: trajectories are upper-bounded in cost by grid-optimal paths on $\mathcal{G}'$ (empirically $5.2\%$--$7.1\%$ shorter) while staying within $0.8\%$--$2.4\%$ of Lazy Theta*-3D path lengths.
+\end{remark}
+
+\subsection{3D Euclidean Distance Transform and Conservative Sphere-Tracing Safety}
+For static environments where physical obstacle standoff is critical, SX-SphereTrace3D precomputes the exact 3D Euclidean Distance Transform:
+\begin{equation}
+  \mathrm{EDT}(v) = \min_{o \in \mathcal{O}'} \|v - o\|_2,
+  \label{eq:edt}
+\end{equation}
+in exact $O(|V'|)$ time via three separable 1D lower-parabola envelope passes~\cite{felzenszwalb2012}. Along $p(\eta) = u + \eta\hat{d}(u,t)$ ($\eta \ge 0$), discrete sphere tracing~\cite{hart1996} advances via:
+\begin{equation}
+  \eta_{j+1} = \eta_j + \bigl(\mathrm{EDT}(\mathrm{round}(u + \eta_j \hat{d})) - \sqrt{3}\bigr), \qquad \eta_0 = 0,
+  \label{eq:sphere}
+\end{equation}
+halting whenever $\Delta_j = \mathrm{EDT}(q_j) - \sqrt{3} \le \delta_{\min}$ ($\delta_{\min} = 0.25$ voxels, $q_j = \mathrm{round}(p(\eta_j))$).
+
+\begin{proposition}[Collision-Free Safety of Discretized 3D Sphere-Tracing Steps]
+Suppose at step $j$ the rounded sample center $q_j = \mathrm{round}(p(\eta_j))$ satisfies $r_j = \mathrm{EDT}(q_j) > \sqrt{3} + \delta_{\min}$ ($\delta_{\min} > 0$), and let $\Delta_j = r_j - \sqrt{3} > \delta_{\min}$. Then every voxel cell intersected by the half-open continuous segment $\{p(\eta) : \eta \in [\eta_j, \eta_j + \Delta_j)\}$ belongs strictly to $V'\setminus\mathcal{O}'$, and enforcing $\mathcal{G}'[l] = \mathrm{FREE}$ together with the halting margin $\delta_{\min} = 0.25$ guarantees collision-free clearance over the closed segment $[\eta_j, \eta_j + \Delta_j]$.
+\end{proposition}
+\begin{proof}
+Identify each integer lattice coordinate $v \in V'$ with the center of the closed unit cube $C(v) = v + [-\tfrac{1}{2},\tfrac{1}{2}]^3$, whose circumradius (half-diagonal) is $\sqrt{3}/2$. Coordinate-wise rounding $q_j = \mathrm{round}(p(\eta_j))$ satisfies $\|p(\eta_j) - q_j\|_2 \le \sqrt{3}/2$. For any voxel $v \in V'$ whose cube $C(v)$ intersects $p(\eta)$ at any interior parameter $\eta \in [\eta_j, \eta_j + \Delta_j)$, we have $\|v - p(\eta)\|_2 \le \sqrt{3}/2$ and $\|p(\eta) - p(\eta_j)\|_2 < \Delta_j$. By the Euclidean triangle inequality:
+\begin{equation}
+  \|v - q_j\|_2 \le \|v - p(\eta)\|_2 + \|p(\eta) - p(\eta_j)\|_2 + \|p(\eta_j) - q_j\|_2
+  < \frac{\sqrt{3}}{2} + \Delta_j + \frac{\sqrt{3}}{2} = \Delta_j + \sqrt{3} = r_j.
+  \label{eq:safety}
+\end{equation}
+Since $r_j = \min_{o\in\mathcal{O}'} \|q_j - o\|_2$, strict inequality $\|v - q_j\|_2 < r_j$ proves $v \notin \mathcal{O}'$. At the discrete endpoint $\eta_{j+1} = \eta_j + \Delta_j$, Algorithm~2 explicitly verifies $\mathcal{G}'[l] = \mathrm{FREE}$ on the rounded landing voxel $l$ and halts progression whenever $\mathrm{EDT}(q) \le \sqrt{3} + 0.25$, preventing corner-grazing tangency and preserving positive clearance across every accepted macro-edge.
+\end{proof}
+
+\subsection{Asymptotic Space and Per-Pop Time Complexity}
+Table~\ref{tab:asymptotic} contrasts structural properties across all five evaluated planners over $N = |V'|$ voxels. SX-GoalRay3D amortizes goal-ray traversal by $S^{-3}$ while retaining zero auxiliary field RAM and $O(1)$ immediate dynamic voxel edits.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Structural and asymptotic comparison over a volumetric grid of $N = |V'|$ voxels ($S \in \{2,4\}$ denotes cubic sub-lattice stride).}
+  \label{tab:asymptotic}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lccccX@{}}
+    \toprule
+    \textbf{Planner} & \textbf{Precompute} & \textbf{Aux.\ RAM} & \textbf{Bounds/Pop} & \textbf{Rays/Pop} & \textbf{Dynamic Voxel Edit} \\
+    \midrule
+    $A^*$-3D (Unpadded) & $O(1)$ & $0\text{ B}$ & $6\times26$ & $0$ & $O(1)$ immediate \\
+    SX-$A^*$-3D (Sentinel) & $O(1)$ & $0\text{ B}$ & $0$ & $0$ & $O(1)$ immediate \\
+    Lazy Theta*-3D (DDA) & $O(1)$ & $0\text{ B}$ & $0$ (sentinel) & $1$ & $O(1)$ immediate \\
+    \textbf{SX-GoalRay3D} & $\mathbf{O(1)}$ & $\mathbf{0\text{ B}}$ & $\mathbf{0}$ & $\mathbf{S^{-3}}$ & $\mathbf{O(1)}$ \textbf{immediate} \\
+    \textbf{SX-SphereTrace3D} & $O(N)$ EDT & $4N\text{ B}$ (fp32) & $0$ & $S^{-3}$ & Re-EDT / local ESDF \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Methodology}
+
+\subsection{Iterative Discovery via Empirical Falsification}
+The final architectures emerged from three sequential falsification experiments designed to isolate which geometric mechanism genuinely accelerates 3D search:
+\begin{enumerate}
+  \item \textbf{Falsification of Dense 26-Direction Sphere Jumping:} Replacing all 26 unit steps at $u$ with adaptive distance jumps $k_i = \lfloor(\mathrm{EDT}(u)-\sqrt{3})/c(\delta_i)\rfloor$ caused a net slowdown ($0.57\times$--$0.73\times$ vs.\ $A^*$-3D) on $128\times128\times64$ obstructed grids: variable step lengths break grid phase alignment across neighboring states, causing overlapping wavefronts to multiply duplicate heap insertions.
+  \item \textbf{Falsification of Ungated Goal Ray-Casting ($1\times1\times1$):} Restricting jumping to a single goal-directed ray preserved 26-connected wavefront coalescing, yet firing that ray on every popped node ($S=1$) still lost to Amanatides--Woo Lazy Theta*-3D ($0.87\times$ on \texttt{Complex.3dmap}, $347.87\text{ ms}$ vs.\ $302.55\text{ ms}$) due to redundant wall collisions. Introducing the bitwise cubic sub-lattice gate~\eqref{eq:gate} eliminated $87.5\%$ ($S=2$) to $98.4\%$ ($S=4$) of redundant wall-bound rays while capturing newly opened sightlines within at most $S$ voxels of rounding any corner.
+  \item \textbf{A-Posteriori Decoupling of 3D-EDT vs.\ Zero-Precompute DDA:} To test whether speedups stemmed from large sphere-tracing leaps or from sub-lattice gating itself, we built SX-GoalRay3D using the identical bitwise gate~\eqref{eq:gate} with zero-precompute Amanatides--Woo 3D DDA. SX-GoalRay3D matched or surpassed SX-SphereTrace3D on 5/5 maps with zero preprocessing and zero extra RAM, isolating SX-SphereTrace3D's distinct contribution as systematic obstacle clearance elevation.
+\end{enumerate}
+
+\subsection{Algorithmic Dissection and Shared Micro-Architectural Substrate}
+Algorithms~\ref{alg:goalray} and~\ref{alg:spheretrace} present the conceptual search and ray-marching kernels (production C++17 source code and one-click reproduction notebooks are archived in the Zenodo repository under Concept DOI \texttt{10.5281/zenodo.24546288}). All five planners share an identical pre-allocated flat 4-ary min-heap $Q$ (zero dynamic allocations per query) and an $O(1)$ \texttt{uint32\_t} generation-counter array \texttt{gen} that avoids zeroing $50\text{M}$--$67\text{M}$ float entries between queries. Moreover, Lazy Theta*-3D is executed on the same sentinel-padded array as SX-GoalRay3D so that speedups over Lazy Theta*-3D reflect pure algorithmic mechanics rather than bounds-checking asymmetry.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Algorithm 1: \textbf{SX-GoalRay3D} Search Loop (Zero-Precompute, Zero Auxiliary Field Memory).}
+  \label{alg:goalray}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}rX@{}}
+    \toprule
+    \multicolumn{2}{@{}p{0.98\linewidth}@{}}{\textbf{Input:} Sentinel grid $\mathcal{G}'$, shifted start $s$, goal $t$, gate mask $m \in \{1,3\}$, reusable 4-ary heap $Q$, generation array $\mathrm{gen}$. \textbf{Output:} Continuous any-angle 3D cost $g[t]$ and parent chain, or $\infty$.} \\
+    \midrule
+    1: & Increment generation tag $c_g \leftarrow c_g + 1$; set $g[s]\leftarrow 0$, $\mathrm{gen}[s]\leftarrow c_g$, $\mathrm{parent}[s]\leftarrow s$. \\
+    2: & Reset size of $Q$ to $0$ (zero \texttt{malloc}/\texttt{free}); push $\langle h(s,t), 0, s\rangle$. \\
+    3: & \textbf{while} $Q$ is not empty \textbf{do} \\
+    4: & \quad Pop min-$f$ entry $\langle f_{\mathrm{pop}}, g_{\mathrm{pop}}, u\rangle$; \textbf{if} $g_{\mathrm{pop}} > g[u] + \epsilon$ \textbf{then continue}. \\
+    5: & \quad \textbf{if} $u = t$ \textbf{then return} $g[t]$. \\
+    6: & \quad \textbf{if} $(u = s) \lor (((x_u \mid y_u \mid z_u)\;\&\;m) = 0)$ \textbf{then} \hfill \textit{// $O(1)$ bitwise sub-lattice gate} \\
+    7: & \qquad Cast single Amanatides--Woo 3D DDA ray $u \to t$, tracking furthest free voxel $l$. \\
+    8: & \qquad \textbf{if} ray reaches $t$ unobstructed \textbf{then} \\
+    9: & \quad\qquad Relax direct edge $(u,t)$ with $g_{\mathrm{new}} = g[u] + \|t-u\|_2$; push $t$; \textbf{continue} (bypass 26-dir loop). \\
+    10: & \qquad \textbf{else if} $\|l-u\|_2 \ge 3.0$ \textbf{and} $\mathrm{DDA\_Free}(u,l)$ \textbf{then} \\
+    11: & \quad\qquad Relax 27th macro-edge $(u,l)$ with $g_{\mathrm{new}} = g[u] + \|l-u\|_2$ and push $l$ if improved. \\
+    12: & \quad \textbf{for} each precomputed flat offset $\Delta_i$ ($i \in \{0,\dots,25\}$) \textbf{do} \hfill \textit{// 0 bounds checks via sentinel} \\
+    13: & \qquad $v \leftarrow u + \Delta_i$; \textbf{if} $\mathcal{G}'[v] = \mathrm{OBS}$ \textbf{or} $\neg\mathrm{StrictStepOK}(u,\delta_i)$ \textbf{then continue}. \\
+    14: & \qquad $g_{\mathrm{new}} \leftarrow g[u] + c_i$; \textbf{if} $\mathrm{gen}[v]\neq c_g \lor g_{\mathrm{new}} < g[v]-\epsilon$ \textbf{then} update $g[v], \mathrm{gen}[v], \mathrm{parent}[v]$ and push $v$. \\
+    15: & \textbf{return} $\infty$. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Algorithm 2: \textbf{SX-SphereTrace3D} Ray-Marching Kernel (replaces Lines~7--11 of Algorithm~1).}
+  \label{alg:spheretrace}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}rX@{}}
+    \toprule
+    \multicolumn{2}{@{}p{0.98\linewidth}@{}}{\textbf{Precomputation (once per static map):} Exact $O(|V'|)$ 3D-EDT array via separable 1D parabola envelopes~\cite{felzenszwalb2012}.} \\
+    \midrule
+    1: & \textbf{if} $\mathrm{EDT}[u] \le \sqrt{3}$ \textbf{then} fall through directly to 26-connected sentinel expansion (Line~12 of Algorithm~1). \\
+    2: & Compute unit goal vector $\hat{d} \leftarrow (t-u)/\|t-u\|_2$; initialize $\eta_{\mathrm{ray}} \leftarrow 0$, $l \leftarrow u$. \\
+    3: & \textbf{for} $j = 0 \dots 63$ \textbf{do} \\
+    4: & \quad $q \leftarrow \mathrm{round}(u + \eta_{\mathrm{ray}}\hat{d})$; $\Delta \leftarrow \mathrm{EDT}[q] - \sqrt{3}$. \\
+    5: & \quad \textbf{if} $\Delta \le 0.25$ \textbf{then break} (approached obstacle clearance boundary). \\
+    6: & \quad \textbf{if} $\eta_{\mathrm{ray}} + \Delta \ge \|t-u\|_2$ \textbf{then} relax direct edge $(u,t)$; push $t$; \textbf{continue} to next heap pop. \\
+    7: & \quad $\eta_{\mathrm{ray}} \leftarrow \eta_{\mathrm{ray}} + \Delta$; $l \leftarrow \mathrm{round}(u + \eta_{\mathrm{ray}}\hat{d})$. \\
+    8: & \textbf{if} $\eta_{\mathrm{ray}} \ge 3.0$ \textbf{and} $\mathcal{G}'[l] = \mathrm{FREE}$ \textbf{then} relax 27th macro-edge $(u,l)$ with cost $\|l-u\|_2$ and push $l$. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{A-Posteriori Experimental Rigor Controls}
+Four methodological controls were enforced to prevent benchmark distortion:
+\begin{itemize}
+  \item \textbf{Strictly Obstructed Query Filtering:} Standard \texttt{.3dscen} suites contain high fractions of trivial direct-LOS queries ($9,150$ in \texttt{Simple}, $2,017$ in \texttt{DA1}). Every scenario is pre-scanned with Amanatides--Woo 3D DDA and all direct-LOS pairs are discarded, leaving $100\%$ non-trivial obstacle detours across $241$ solved obstructed queries.
+  \item \textbf{Symmetric Strict No-Corner-Cutting \& Identical DDA Kernel:} During independent cross-model peer review, we audited whether diagonal corner-cutting could bias any-angle speedups or trigger false DDA validator collisions. All five planners enforce the identical $\mathrm{StrictStepOK}$ predicate on local 26-neighbor edges (including Lazy Theta*-3D's \texttt{SetVertex} parent repair) and invoke the exact same parametric floating-point Amanatides--Woo 3D DDA routine (using standard single-axis tie-breaking on voxel boundary intersections, identical in search and post-hoc audit), achieving \textbf{0 DDA collisions} across every solved query and planner; full multi-cell supercover tie-breaking for exact edge/vertex grazes is noted as a strict physical-safety refinement.
+  \item \textbf{Unbiased Timeout Accounting:} Each query is capped at $5,000\text{ ms}$ (polled every $4,096$ pops). Disconnected or unsolvable queries that time out are tallied explicitly and excluded from solved-query latency means so unsolvable pairs cannot distort speedup ratios.
+  \item \textbf{Independent Post-Search Audit:} Every returned parent chain is checked post-search against exact optimal $A^*$-3D cost, verified for $0$ obstacle collisions via Amanatides--Woo 3D DDA, and densely sampled against the exact 3D-EDT~\eqref{eq:edt} to record minimum Euclidean clearance (\texttt{minClr}, in voxels).
+\end{itemize}
+
+\section{Empirical Evaluation}
+
+\subsection{Benchmark Suite and Execution Environment}
+All benchmarks ran single-threaded on an Intel Xeon CPU @ 2.20\,GHz (Broadwell-EP, Family 6, Model 79, Stepping 0; 32\,KiB L1d, 256\,KiB L2, 55\,MiB L3) compiled with \texttt{g++ 13.3.0 -O3 -std=c++17}. We evaluated five official Moving AI Lab \emph{Warframe} 3D voxel maps~\cite{brewer2018} spanning $1.46\text{M}$ to $67.1\text{M}$ voxels: \texttt{Simple} ($105\times132\times105$), \texttt{Complex} ($246\times154\times205$), \texttt{DB1} ($409\times261\times462$), \texttt{DA1} ($389\times313\times511$), and \texttt{BC1} ($853\times245\times321$). Unless varied in the stride ablation, both proposed methods use the default $4\times4\times4$ ($m=3$) sub-lattice gate.
+
+\subsection{Strictly-Obstructed Query Latency (Zero-Collision Regime)}
+Table~\ref{tab:main_results} and Figure~\ref{fig:speedup} report mean latency per solved strictly-obstructed query across all five maps under strict no-corner-cutting ($0$ DDA collisions across all planners).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Mean latency per solved strictly-obstructed 3D query (ms/q) and speedup ratios across 5 official Moving AI Lab \emph{Warframe} maps under symmetric strict no-corner-cutting (\textbf{0 DDA collisions} across all planners; Intel Xeon Broadwell-EP, \texttt{g++ 13.3 -O3}, shared Amanatides--Woo 3D DDA, $4\times4\times4$ default gate, $5\text{ s}$ timeout).}
+  \label{tab:main_results}
+  \small
+  \setlength{\tabcolsep}{4pt}\footnotesize\begin{tabular}{@{}lccccccc@{}}
+    \toprule
+    \textbf{Warframe Map} & \textbf{Solved} & \textbf{$A^*$-3D} & \textbf{SX-$A^*$-3D} & \textbf{LTheta*} & \textbf{SphereTr.} & \textbf{GoalRay} & \textbf{GR vs.\ LT} \\
+    \textbf{(Voxels)} & \textbf{Obstr.} & \textbf{(ms/q)} & \textbf{(ms/q)} & \textbf{(ms/q)} & \textbf{(ms/q)} & \textbf{(ms/q)} & \textbf{(vs.\ $A^*$-3D)} \\
+    \midrule
+    \texttt{Simple} (1.46M) & 60/60 & 1.25 & 1.11 & 0.14 & 0.07 & \textbf{0.06} & \textbf{2.42$\times$} (22.1$\times$) \\
+    \texttt{Complex} (7.77M) & 100/100 & 22.97 & 21.03 & 3.03 & 3.09 & \textbf{2.59}\textsuperscript{$\dagger$} & \textbf{1.17$\times$}\textsuperscript{$\dagger$} (8.9$\times$) \\
+    \texttt{DB1} (49.3M) & 29/30 & 175.41 & 158.51 & 9.46 & 4.40 & \textbf{4.22} & \textbf{2.24$\times$} (41.6$\times$) \\
+    \texttt{DA1} (62.2M) & 24/25\textsuperscript{$\ddagger$} & 770.78 & 901.46 & 11.35 & 2.02 & \textbf{1.99} & \textbf{5.70$\times$} (386.9$\times$) \\
+    \texttt{BC1} (67.1M) & 28/30 & 112.64 & 102.60 & 5.41 & 3.79 & \textbf{3.03} & \textbf{1.78$\times$} (37.1$\times$) \\
+    \bottomrule
+    \multicolumn{8}{@{}p{\linewidth}@{}}{\scriptsize \textsuperscript{$\dagger$}With the $2\times2\times2$ gate (Table~\ref{tab:ablation}), SX-GoalRay3D reaches $1.79\text{ ms/q}$ on \texttt{Complex} ($1.69\times$ faster than Lazy Theta*-3D, $12.8\times$ vs.\ $A^*$-3D). \textsuperscript{$\ddagger$}On \texttt{DA1}, unpadded $A^*$-3D timed out on 2/25 queries ($23/25$ solved), whereas sentinel-padded SX-$A^*$-3D and all any-angle planners solved 24/25 (1 disconnected/timeout pair).}
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig2_warframe_5map_speedup.pdf}
+  \caption{Strict zero-collision benchmark across all five Moving AI Lab \emph{Warframe} 3D maps: (a) mean query latency on strictly obstructed queries (log scale); (b) query-time speedup over Amanatides--Woo Lazy Theta*-3D. SX-GoalRay3D outperforms Lazy Theta*-3D on 5/5 maps ($1.17\times$--$5.70\times$ at $4\times4\times4$; $1.69\times$ on \texttt{Complex} at $2\times2\times2$).}
+  \label{fig:speedup}
+\end{figure}
+
+Three clear regimes emerge:
+\begin{itemize}
+  \item \textbf{Pure 3D Sentinel Isolation:} Comparing unpadded $A^*$-3D against sentinel-padded SX-$A^*$-3D across equal-pop maps (\texttt{Simple}, \texttt{Complex}, \texttt{DB1}, \texttt{BC1}) isolates a clean $1.09\times$--$1.13\times$ gain solely from eliminating $156$ bounds checks per pop, and enables SX-$A^*$-3D to solve an additional hard query before the $5\text{ s}$ cap on \texttt{DA1} ($24/25$ vs.\ $23/25$).
+  \item \textbf{Cavernous Multi-Chamber Volumes (\texttt{DB1}, \texttt{DA1}, \texttt{BC1}):} On $49.3\text{M}$--$67.1\text{M}$-voxel arenas, $A^*$-3D stalls at $112.6$--$770.8\text{ ms/q}$. Lazy Theta*-3D compresses this to $5.41$--$11.35\text{ ms/q}$, yet still casts one DDA ray per pop. SX-GoalRay3D achieves $1.99$--$4.22\text{ ms/q}$ ($1.78\times$--$5.70\times$ faster than Lazy Theta*-3D and $37.1\times$--$386.9\times$ faster than $A^*$-3D) by capturing open chambers immediately upon rounding structural bulkheads.
+  \item \textbf{Cluttered Corridors (\texttt{Complex} and \texttt{Simple}):} Even under dense multi-room occlusion in \texttt{Complex}, SX-GoalRay3D beats Lazy Theta*-3D ($1.17\times$ at $4\times4\times4$, rising to $1.69\times$ at $2\times2\times2$), while on \texttt{Simple} it reaches $0.06\text{ ms/q}$ ($2.42\times$ faster than Lazy Theta*-3D).
+\end{itemize}
+
+\subsection{Sub-Lattice Gating Ablation and the Analytical U-Curve}
+Table~\ref{tab:ablation} and Figure~\ref{fig:ablation}(a) isolate the cubic stride $S \in \{1,2,4,8\}$ across all 100 strictly obstructed queries on \texttt{Complex.3dmap} with $0$ collisions across every configuration.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Controlled sub-lattice stride ablation for SX-GoalRay3D on 100 strictly obstructed queries of \texttt{Complex.3dmap} ($7.77\text{M}$ voxels, strict no-corner-cutting, \textbf{0 collisions} in all rows; Lazy Theta*-3D DDA baseline $= 302.55\text{ ms}$, $3.03\text{ ms/q}$).}
+  \label{tab:ablation}
+  \small
+  \setlength{\tabcolsep}{5.5pt}\footnotesize\begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Sub-Lattice Stride} & \textbf{Ray Freq.\ ($S^{-3}$)} & \textbf{Total (ms)} & \textbf{Mean (ms/q)} & \textbf{Heap Pops} & \textbf{vs.\ LTheta*} \\
+    \midrule
+    Lazy Theta*-3D (DDA) & $1/1$ (parent) & 302.55 & 3.03 & 301,061 & $1.00\times$ \\
+    \midrule
+    $1\times1\times1$ ($S=1$, ungated) & $1/1$ (100\%) & 347.87 & 3.48 & 507,623 & $0.87\times$ \\
+    \textbf{$2\times2\times2$ ($S=2$, optimal)} & \textbf{$1/8$ (12.5\%)} & \textbf{179.20} & \textbf{1.79} & \textbf{634,541} & \textbf{1.69$\times$} \\
+    $4\times4\times4$ ($S=4$, default) & $1/64$ (1.56\%) & 202.42 & 2.02 & 788,644 & $1.49\times$ \\
+    $8\times8\times8$ ($S=8$, coarse) & $1/512$ (0.20\%) & 291.74 & 2.92 & 1,120,540 & $1.04\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Total query time follows a convex (U-shaped) trade-off between monotonically increasing expansions $N_{\mathrm{pop}}(S)$ and cubically decaying ray frequency $S^{-3}$:
+\begin{equation}
+  T(S) \approx N_{\mathrm{pop}}(S) \cdot \bigl(c_{\mathrm{pop}} + S^{-3} c_{\mathrm{ray}}\bigr),
+  \label{eq:ucurve}
+\end{equation}
+where $c_{\mathrm{pop}}$ and $c_{\mathrm{ray}}$ denote the average CPU cost of a local 26-neighbor expansion and a 3D DDA ray cast, respectively. Moving from $S=1$ to $S=2$ cuts ray casts by $8\times$ while increasing pops by only $25.0\%$, dropping total runtime by $48.5\%$ ($347.87 \to 179.20\text{ ms}$, $1.69\times$ faster than Lazy Theta*-3D). Conversely, pushing to $S=8$ misses narrow doorway sightlines, inflating pops to $1.12\text{M}$ and regressing toward pure SX-$A^*$-3D.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{fig3_gating_ablation_clearance.pdf}
+  \caption{(a) Convex U-curve latency profile across sub-lattice strides on \texttt{Complex.3dmap} ($100$ obstructed queries, $0$ collisions), confirming sparse gating as the causal driver of speedup; (b) mean minimum Euclidean obstacle clearance (\texttt{minClr}) across all five maps, showing $+5.0\%$ to $+14.7\%$ greater physical standoff for SX-SphereTrace3D.}
+  \label{fig:ablation}
+\end{figure}
+
+\subsection{Continuous Trajectory Quality and Obstacle Clearance}
+Table~\ref{tab:clearance} and Figure~\ref{fig:ablation}(b) compare normalized path length (relative to grid-optimal $A^*$-3D) and mean minimum obstacle clearance (\texttt{minClr}). SX-GoalRay3D shortens paths by $5.2\%$--$7.1\%$ vs.\ $A^*$-3D ($0.9289$--$0.9482$), remaining within $0.8\%$--$2.4\%$ of Lazy Theta*-3D ($0.9207$--$0.9290$) because it avoids backward ancestor re-parenting. Meanwhile, SX-SphereTrace3D elevates minimum physical clearance on every map ($1.05$--$1.17$ voxels vs.\ $0.97$--$1.02$ for Lazy Theta*-3D, a $+5.0\%$ to $+14.7\%$ gain) because Algorithm~2 halts macro-ray progression whenever $\mathrm{EDT}(q) \le \sqrt{3}+0.25 \approx 1.98$ voxels.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normalized continuous path length (relative to grid-optimal $A^*$-3D; lower is shorter) and mean minimum Euclidean obstacle clearance (\texttt{minClr}, voxels; higher is safer), all at \textbf{0 DDA collisions}.}
+  \label{tab:clearance}
+  \small
+  \setlength{\tabcolsep}{5.5pt}\footnotesize\begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Warframe Map} & \textbf{Len.\ Ratio} & \textbf{Len.\ Ratio} & \textbf{minClr} & \textbf{minClr} & \textbf{Clearance Gain} \\
+    & \textbf{LTheta*-3D} & \textbf{SX-GoalRay3D} & \textbf{LTheta*-3D} & \textbf{SX-SphereTr.} & \textbf{(ST vs.\ LT)} \\
+    \midrule
+    \texttt{Simple} (1.46M) & 0.9208 & 0.9391 & 1.00 vox & \textbf{1.05 vox} & $+5.0\%$ \\
+    \texttt{Complex} (7.77M) & 0.9239 & 0.9482 & 1.01 vox & \textbf{1.14 vox} & $+12.9\%$ \\
+    \texttt{DB1} (49.3M) & 0.9239 & 0.9352 & 0.97 vox & \textbf{1.11 vox} & $+14.4\%$ \\
+    \texttt{DA1} (62.2M) & 0.9207 & 0.9289 & 1.02 vox & \textbf{1.17 vox} & $+14.7\%$ \\
+    \texttt{BC1} (67.1M) & 0.9290 & 0.9478 & 1.00 vox & \textbf{1.10 vox} & $+10.0\%$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Conclusion and Future Work}
+We have introduced \textbf{SX-GoalRay3D} and \textbf{SX-SphereTrace3D}, establishing sparse cubic sub-lattice gating of a single goal-directed ray as a principled, hardware-agnostic mechanism for real-time 3D any-angle voxel pathfinding. Audited strictly on non-trivial obstructed queries under a symmetric, zero-collision no-corner-cutting regime across five Moving AI Lab \emph{Warframe} maps ($1.46\text{M}$--$67.1\text{M}$ voxels), SX-GoalRay3D outperforms Amanatides--Woo Lazy Theta*-3D on 5/5 maps ($1.17\times$--$5.70\times$ at $4\times4\times4$; $1.69\times$ on \texttt{Complex} at $2\times2\times2$) and $A^*$-3D by $8.87\times$--$386.9\times$, while requiring zero distance-field preprocessing and zero auxiliary spatial-field RAM.
+
+\textbf{Technical Implications:}
+\begin{enumerate}
+  \item \textbf{Real-Time Frame-Budget Compliance at $50\text{M}$--$67\text{M}$ Voxel Scale:} Whereas grid-optimal $A^*$-3D stalls a $60\text{ FPS}$ ($16.6\text{ ms}$) simulation or flight-control loop for $7$ to $46$ consecutive frames on \texttt{BC1}, \texttt{DB1}, and \texttt{DA1} ($112.6$--$770.8\text{ ms/q}$), SX-GoalRay3D sustains $1.99$--$4.22\text{ ms/q}$ on a single CPU thread---well inside $60$--$120\text{ FPS}$ replanning budgets.
+  \item \textbf{Zero-Cost Dynamic Map Mutability:} Because SX-GoalRay3D stores no ESDF, EDT, or hierarchical jump table, any voxel updated by live LiDAR, depth cameras, or destructible virtual geometry takes effect immediately in $O(1)$ on the next query.
+  \item \textbf{Software/Hardware-Agnostic Drop-In Portability:} Integrating SX-GoalRay3D into any sentinel-padded $A^*$ loop requires under 25 lines of portable integer/float logic with zero third-party dependencies across C/C++, Rust, C\#, embedded flight controllers, and interactive engines (including Unity, Unreal Engine, Godot, and SDL3/SDL4).
+  \item \textbf{Clear Speed vs.\ Clearance Selection Rule:} Use \textbf{SX-GoalRay3D} ($S=2$ in dense indoor corridors; $S=4$ in cavernous $>20\text{M}$-voxel arenas) whenever dynamic updates, zero RAM overhead, or raw speed dominate; substitute \textbf{SX-SphereTrace3D} in static multi-query aerial or subsea arenas where $+5\%$--$+15\%$ obstacle clearance outweighs the one-time $O(N)$ EDT cost ($55.5\text{ ms}$--$2.73\text{ s}$).
+\end{enumerate}
+
+\textbf{Future Work:} Future empirical validation will extend this zero-collision strictly obstructed census to the remaining untested Moving AI Lab \emph{Warframe} 3D map families (\texttt{A1}--\texttt{A5}, \texttt{C1}--\texttt{C4}, and \texttt{Full1}--\texttt{Full4}) and profile cache-hierarchy scaling on low-power ARM embedded flight processors.
+
+\begin{thebibliography}{10}
+\small
+\bibitem{hart1968} P.~E. Hart, N.~J. Nilsson, and B.~Raphael, ``A Formal Basis for the Heuristic Determination of Minimum Cost Paths,'' \emph{IEEE Trans.\ Syst.\ Sci.\ Cybern.}, vol.~4, no.~2, pp.~100--107, 1968.
+\bibitem{amanatides1987} J.~Amanatides and A.~Woo, ``A Fast Voxel Traversal Algorithm for Ray Tracing,'' in \emph{Proc.\ Eurographics}, 1987, pp.~3--10.
+\bibitem{hart1996} J.~C. Hart, ``Sphere Tracing: A Geometric Method for the Antialiased Ray Tracing of Implicit Surfaces,'' \emph{The Visual Computer}, vol.~12, no.~10, pp.~527--545, 1996.
+\bibitem{nash2010} A.~Nash, S.~Koenig, and C.~Tovey, ``Lazy Theta*: Any-Angle Path Planning and Path Length Analysis in 3D,'' in \emph{Proc.\ AAAI}, 2010, pp.~147--154.
+\bibitem{felzenszwalb2012} P.~F. Felzenszwalb and D.~P. Huttenlocher, ``Distance Transforms of Sampled Functions,'' \emph{Theory of Computing}, vol.~8, no.~19, pp.~415--428, 2012.
+\bibitem{oleynikova2017} H.~Oleynikova, Z.~Taylor, M.~Fehr, R.~Siegwart, and J.~Nieto, ``Voxblox: Incremental 3D Euclidean Signed Distance Fields for On-Board MAV Planning,'' in \emph{Proc.\ IEEE/RSJ IROS}, 2017, pp.~1366--1373.
+\bibitem{brewer2018} D.~Brewer and N.~R. Sturtevant, ``Benchmarks for Pathfinding in 3D Voxel Space,'' in \emph{Proc.\ SoCS}, 2018, pp.~143--147. \url{https://www.movingai.com/benchmarks/voxels.html}
+\bibitem{han2019} L.~Han, F.~Gao, B.~Zhou, and S.~Shen, ``FIESTA: Fast Incremental Euclidean Distance Fields for Online Motion Planning of Aerial Robots,'' in \emph{Proc.\ IEEE/RSJ IROS}, 2019, pp.~4423--4430.
+\bibitem{nobes2022} T.~K. Nobes, D.~Harabor, M.~Wybrow, and S.~D.~C. Walsh, ``The JPS Pathfinding System in 3D,'' in \emph{Proc.\ SoCS}, 2022, pp.~145--152.
+\bibitem{cobano2025} J.~A. Cobano, L.~Merino, and F.~Caballero, ``FS-Planner: Fast and Safe Path Planning with Euclidean Distance Fields,'' \emph{arXiv preprint arXiv:2505.24024}, 2025.
+\end{thebibliography}
+
+\vspace{1.2em}
+\hrule
+\vspace{0.5em}
+{\footnotesize\color{slate}\noindent\textbf{Licensing Notice:} Manuscript text is licensed under CC BY-NC-ND 4.0. All accompanying C++17 benchmark source code and notebooks archived in the Zenodo repository (\url{https://doi.org/10.5281/zenodo.24546288}) are licensed under the PolyForm Noncommercial License 1.0.0 (\url{https://polyformproject.org/licenses/noncommercial/1.0.0}); commercial licensing inquiries: \texttt{lctrnc1@gmail.com}.}
+
+\end{document}
